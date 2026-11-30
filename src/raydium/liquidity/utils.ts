@@ -188,13 +188,12 @@ export const toAmmComputePoolInfo = (
       marketId: poolInfo.marketId.toBase58(),
       configId: getAssociatedConfigId({ programId: poolInfo.programId }).toBase58(),
       lpPrice: 0,
-      lpAmount: new Decimal(poolInfo.lpReserve.toString())
-        .div(10 ** Math.min(poolInfo.baseDecimal.toNumber(), poolInfo.quoteDecimal.toNumber()))
-        .toNumber(),
+      // the amm program creates the lp mint with the base mint decimals
+      lpAmount: new Decimal(poolInfo.lpReserve.toString()).div(10 ** poolInfo.baseDecimal.toNumber()).toNumber(),
       lpMint: toApiV3Token({
         address: poolInfo.lpMint.toBase58(),
         programId: tokenProgramStr,
-        decimals: Math.min(poolInfo.baseDecimal.toNumber(), poolInfo.quoteDecimal.toNumber()),
+        decimals: poolInfo.baseDecimal.toNumber(),
       }),
       burnPercent: 0,
       feeOn: "Both",
