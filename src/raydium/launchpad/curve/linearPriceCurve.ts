@@ -1,13 +1,44 @@
-import { Q64, U64_MAX } from "@/raydium/clmm";
+import { U64_MAX, U128_MAX } from "@/raydium/clmm";
 import BN from "bn.js";
 import Decimal from "decimal.js";
 import { LaunchpadPool } from "../layout";
 import { CurveBase, PoolBaseAmount } from "./curveBase";
-// import { ceilDivBN } from "./fee";
 import { ceilDivBN } from "@/common";
-import { MathLaunch } from "./func";
+import { sqrtFloorBN } from "./func";
+
+const Q129 = new BN(1).shln(129);
+const DECIMAL_Q128 = new Decimal(new BN(1).shln(128).toString());
 
 export class LinearPriceCurve extends CurveBase {
+  static joinSlope(low: BN, high: BN): BN {
+    return high.shln(64).add(low);
+  }
+
+  static splitSlope(aX128: BN): { low: BN; high: BN } {
+    return { low: aX128.maskn(64), high: aX128.shrn(64) };
+  }
+
+  static slopeOf(poolInfo: { virtualA: BN; virtualB: BN }): BN {
+    return this.joinSlope(poolInfo.virtualA, poolInfo.virtualB);
+  }
+
+  static quoteAt(aX128: BN, base: BN): BN {
+    const quote = ceilDivBN(aX128.mul(base).mul(base), Q129);
+    if (quote.gt(U64_MAX)) throw Error("math overflow");
+    return quote;
+  }
+
+  static baseAt(aX128: BN, quote: BN): BN {
+    if (aX128.isZero()) throw Error("math overflow");
+    const baseSquared = quote.shln(129).div(aX128);
+    if (baseSquared.gt(U128_MAX)) return U64_MAX.clone();
+    return sqrtFloorBN(baseSquared);
+  }
+
+  static rawPrice(aX128: BN, realA: BN): Decimal {
+    return new Decimal(aX128.mul(realA).toString()).div(DECIMAL_Q128);
+  }
+
   static getPoolInitPriceByPool({
     poolInfo,
     decimalA,
@@ -41,9 +72,7 @@ export class LinearPriceCurve extends CurveBase {
     decimalA: number;
     decimalB: number;
   }): Decimal {
-    return new Decimal(poolInfo.virtualA.mul(poolInfo.realA).toString())
-      .div(MathLaunch._Q64)
-      .mul(10 ** (decimalA - decimalB));
+    return this.rawPrice(this.slopeOf(poolInfo), poolInfo.realA).mul(10 ** (decimalA - decimalB));
   }
   static getPoolEndPrice({
     supply,
@@ -75,12 +104,8 @@ export class LinearPriceCurve extends CurveBase {
     decimalA: number;
     decimalB: number;
   }): Decimal {
-    const allSellToken = poolInfo.totalSellA.sub(poolInfo.realA);
-    const buyAllTokenUseB = poolInfo.totalFundRaisingB.sub(poolInfo.realB);
-
-    return new Decimal(poolInfo.virtualB.add(poolInfo.realB).add(buyAllTokenUseB).toString())
-      .div(poolInfo.virtualA.sub(poolInfo.realA).add(allSellToken).toString())
-      .mul(10 ** (decimalA - decimalB));
+    const endRealA = poolInfo.status !== 0 ? poolInfo.realA : poolInfo.totalSellA;
+    return this.rawPrice(this.slopeOf(poolInfo), endRealA).mul(10 ** (decimalA - decimalB));
   }
 
   static getInitParam({
@@ -95,26 +120,27 @@ export class LinearPriceCurve extends CurveBase {
     totalLockedAmount: BN;
     totalFundRaising: BN;
     migrateFee: BN;
-  }) {
+  }): { a: BN; b: BN; c: BN } {
     const supplyMinusLocked = supply.sub(totalLockedAmount);
     if (supplyMinusLocked.lte(new BN(0))) throw Error("supplyMinusLocked need gt 0");
+    if (totalFundRaising.gt(U64_MAX)) throw Error("total fund raising gt u64 max");
+
     const denominator = totalFundRaising.mul(new BN(3)).sub(migrateFee);
+    if (denominator.lte(new BN(0))) throw Error("invalid input: 3 * totalFundRaising <= migrateFee");
     const numerator = totalFundRaising.mul(new BN(2)).mul(supplyMinusLocked);
 
     const totalSellExpect = numerator.div(denominator);
+    if (totalSellExpect.gt(U64_MAX)) throw Error("total sell gt u64 max");
+    if (totalSellExpect.lte(new BN(0))) throw Error("total sell need gt 0");
 
     // if (!totalSell.eq(totalSellExpect)) throw Error('invalid input')
 
-    const totalSellSquared = totalSellExpect.mul(totalSellExpect);
-    const a = totalFundRaising.mul(new BN(2)).mul(Q64).div(totalSellSquared);
+    const aX128 = totalFundRaising.shln(129).div(totalSellExpect.mul(totalSellExpect));
+    if (aX128.gt(U128_MAX)) throw Error("a need lte u128 max");
+    if (aX128.lte(new BN(0))) throw Error("a need gt 0");
 
-    if (!a.gt(new BN(0))) throw Error("a need gt 0");
-
-    if (!U64_MAX.gt(a)) throw Error("a need lt u64 max");
-
-    if (a.lt(new BN(0)) || totalSellExpect.lt(new BN(0))) throw Error("invalid input 0");
-
-    return { a, b: new BN(0), c: totalSellExpect };
+    const { low, high } = this.splitSlope(aX128);
+    return { a: low, b: high, c: totalSellExpect };
   }
 
   static buyExactIn({
@@ -125,13 +151,9 @@ export class LinearPriceCurve extends CurveBase {
     amount: BN;
   }): BN {
     const newQuote = poolInfo.realB.add(amount);
-    const termInsideSqrt = new BN(2).mul(newQuote).mul(Q64).div(poolInfo.virtualA);
-    // Floor the sqrt: this is an amount-out, and rounding the root up (the
-    // Decimal default) hands out base the paid quote does not buy on the
-    // curve — buyExactOut for the rounded output can exceed the amount paid.
-    const sqrtTerm = new BN(new Decimal(termInsideSqrt.toString()).sqrt().toFixed(0, Decimal.ROUND_FLOOR));
-    const amountOut = sqrtTerm.sub(poolInfo.realA);
-
+    const newBase = this.baseAt(this.slopeOf(poolInfo), newQuote);
+    const amountOut = newBase.sub(poolInfo.realA);
+    if (amountOut.isNeg()) throw Error("math overflow");
     return amountOut;
   }
 
@@ -143,9 +165,10 @@ export class LinearPriceCurve extends CurveBase {
     amount: BN;
   }): BN {
     const newBase = poolInfo.realA.add(amount);
-    const newBaseSquared = newBase.mul(newBase);
-    const newQuote = ceilDivBN(poolInfo.virtualA.mul(newBaseSquared), new BN(2).mul(Q64));
-    return newQuote.sub(poolInfo.realB);
+    const newQuote = this.quoteAt(this.slopeOf(poolInfo), newBase);
+    const amountIn = newQuote.sub(poolInfo.realB);
+    if (amountIn.isNeg()) throw Error("math overflow");
+    return amountIn;
   }
 
   static sellExactIn({
@@ -156,9 +179,11 @@ export class LinearPriceCurve extends CurveBase {
     amount: BN;
   }): BN {
     const newBase = poolInfo.realA.sub(amount);
-    const newBaseSquared = newBase.mul(newBase);
-    const newQuote = ceilDivBN(poolInfo.virtualA.mul(newBaseSquared), new BN(2).mul(Q64));
-    return poolInfo.realB.sub(newQuote);
+    if (newBase.isNeg()) throw Error("math overflow");
+    const newQuote = this.quoteAt(this.slopeOf(poolInfo), newBase);
+    const amountOut = poolInfo.realB.sub(newQuote);
+    if (amountOut.isNeg()) throw Error("math overflow");
+    return amountOut;
   }
 
   static sellExactOut({
@@ -168,16 +193,12 @@ export class LinearPriceCurve extends CurveBase {
     poolInfo: ReturnType<typeof LaunchpadPool.decode> | PoolBaseAmount;
     amount: BN;
   }): BN {
-    const newB = poolInfo.realB.sub(amount);
-    const termInsideSqrt = new BN(2).mul(newB).mul(Q64).div(poolInfo.virtualA);
-    // Floor the sqrt: the amount in is realA minus this root, so flooring
-    // the root ceils the input — rounding it up undercharges the seller,
-    // who then receives less than the requested exact-out amount.
-
-    const sqrtTerm = new BN(new Decimal(termInsideSqrt.toString()).sqrt().toFixed(0, Decimal.ROUND_FLOOR));
-
-    const amountIn = poolInfo.realA.sub(sqrtTerm);
-
+    const newQuote = poolInfo.realB.sub(amount);
+    if (newQuote.isNeg()) throw Error("math overflow");
+    const newBase = this.baseAt(this.slopeOf(poolInfo), newQuote);
+    const amountIn = poolInfo.realA.sub(newBase);
+    if (amountIn.isNeg()) throw Error("math overflow");
+    if (amountIn.lte(new BN(0))) throw Error("invalid input: zero base in");
     return amountIn;
   }
 }

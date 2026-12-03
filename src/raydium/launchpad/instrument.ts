@@ -355,6 +355,12 @@ export function initializeWithToken2022(
   });
 }
 
+function pushShareFeeReceiver(keys: AccountMeta[], shareFeeRate?: BN, shareFeeReceiver?: PublicKey): void {
+  if (!shareFeeRate || shareFeeRate.isZero()) return;
+  if (!shareFeeReceiver) throw Error("shareFeeReceiver is required when shareFeeRate > 0");
+  keys.push({ pubkey: shareFeeReceiver, isSigner: false, isWritable: true });
+}
+
 export function buyExactInInstruction(
   programId: PublicKey,
 
@@ -404,9 +410,7 @@ export function buyExactInInstruction(
     { pubkey: programId, isSigner: false, isWritable: false },
   ];
 
-  if (shareFeeReceiver) {
-    keys.push({ pubkey: shareFeeReceiver, isSigner: false, isWritable: true });
-  }
+  pushShareFeeReceiver(keys, shareFeeRate, shareFeeReceiver);
 
   keys.push({ pubkey: SystemProgram.programId, isSigner: false, isWritable: false });
   keys.push({ pubkey: platformClaimFeeVault, isSigner: false, isWritable: true });
@@ -478,9 +482,7 @@ export function buyExactOutInstruction(
     { pubkey: programId, isSigner: false, isWritable: false },
   ];
 
-  if (shareFeeReceiver) {
-    keys.push({ pubkey: shareFeeReceiver, isSigner: false, isWritable: true });
-  }
+  pushShareFeeReceiver(keys, shareFeeRate, shareFeeReceiver);
 
   keys.push({ pubkey: SystemProgram.programId, isSigner: false, isWritable: false });
   keys.push({ pubkey: platformClaimFeeVault, isSigner: false, isWritable: true });
@@ -552,9 +554,7 @@ export function sellExactInInstruction(
     { pubkey: programId, isSigner: false, isWritable: false },
   ];
 
-  if (shareFeeReceiver) {
-    keys.push({ pubkey: shareFeeReceiver, isSigner: false, isWritable: true });
-  }
+  pushShareFeeReceiver(keys, shareFeeRate, shareFeeReceiver);
 
   keys.push({ pubkey: SystemProgram.programId, isSigner: false, isWritable: false });
   keys.push({ pubkey: platformClaimFeeVault, isSigner: false, isWritable: true });
@@ -626,9 +626,7 @@ export function sellExactOut(
     { pubkey: programId, isSigner: false, isWritable: false },
   ];
 
-  if (shareFeeReceiver) {
-    keys.push({ pubkey: shareFeeReceiver, isSigner: false, isWritable: true });
-  }
+  pushShareFeeReceiver(keys, shareFeeRate, shareFeeReceiver);
 
   keys.push({ pubkey: SystemProgram.programId, isSigner: false, isWritable: false });
   keys.push({ pubkey: platformClaimFeeVault, isSigner: false, isWritable: true });
@@ -739,13 +737,13 @@ export function claimPlatformFee(
     { pubkey: platformClaimFeeWallet, isSigner: true, isWritable: true },
     { pubkey: auth, isSigner: false, isWritable: false },
     { pubkey: poolId, isSigner: false, isWritable: true },
-    { pubkey: platformId, isSigner: false, isWritable: true },
+    { pubkey: platformId, isSigner: false, isWritable: false },
     { pubkey: vaultB, isSigner: false, isWritable: true },
     { pubkey: userTokenAccountB, isSigner: false, isWritable: true },
-    { pubkey: mintB, isSigner: false, isWritable: true },
-    { pubkey: tokenProgramB, isSigner: false, isWritable: true },
-    { pubkey: SystemProgram.programId, isSigner: false, isWritable: true },
-    { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: true },
+    { pubkey: mintB, isSigner: false, isWritable: false },
+    { pubkey: tokenProgramB, isSigner: false, isWritable: false },
+    { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
   ];
 
   return new TransactionInstruction({
@@ -799,7 +797,7 @@ export function createPlatformConfig(
     { pubkey: platformClaimFeeWallet, isSigner: false, isWritable: false },
     { pubkey: platformLockNftWallet, isSigner: false, isWritable: false },
     { pubkey: platformId, isSigner: false, isWritable: true },
-    { pubkey: cpConfigId, isSigner: false, isWritable: true },
+    { pubkey: cpConfigId, isSigner: false, isWritable: false },
     { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
     { pubkey: transferFeeExtensionAuth, isSigner: false, isWritable: false },
     { pubkey: platformVestingWallet, isSigner: false, isWritable: false },

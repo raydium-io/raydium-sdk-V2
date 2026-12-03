@@ -292,10 +292,11 @@ export class Curve {
     if (_amountA.gt(remainingAmountA)) {
       amountA = remainingAmountA;
 
-      const amountLessFeeB = curve.buyExactOut({
+      let amountLessFeeB = curve.buyExactOut({
         poolInfo,
         amount: amountA,
       });
+      if (amountLessFeeB.isZero()) amountLessFeeB = new BN(1);
 
       const vaultRealAmountB = this.calculatePreFee({ postFeeAmount: amountLessFeeB, feeRate });
       totalFee = vaultRealAmountB.sub(amountLessFeeB);
@@ -355,12 +356,14 @@ export class Curve {
     // (its fee field is the withheld part of that same amount). Adding the fee
     // again would charge the buyer for amount + 2 * fee of token A.
     let realAmountA = preAmountA.amount;
-    if (amountA.gt(remainingAmountA)) {
+    if (realAmountA.gt(remainingAmountA)) {
       realAmountA = remainingAmountA;
     }
 
     const curve = this.getCurve(curveType);
-    const amountInLessFeeB = curve.buyExactOut({ poolInfo, amount: realAmountA });
+    let amountInLessFeeB = curve.buyExactOut({ poolInfo, amount: realAmountA });
+    if (amountInLessFeeB.isZero() && realAmountA.eq(remainingAmountA)) amountInLessFeeB = new BN(1);
+    if (amountInLessFeeB.lt(new BN(1))) throw Error("amount in less fees lt 1");
 
     const totalFeeRate = this.totalFeeRate({ protocolFeeRate, platformFeeRate, shareFeeRate, creatorFeeRate });
 

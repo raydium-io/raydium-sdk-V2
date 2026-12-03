@@ -23,6 +23,18 @@ export class MathLaunch {
   }
 }
 
+export function sqrtFloorBN(value: BN): BN {
+  if (value.isNeg()) throw Error('sqrt of negative')
+  if (value.lten(1)) return value.clone()
+
+  let x = new BN(1).shln(Math.ceil(value.bitLength() / 2))
+  while (true) {
+    const next = x.add(value.div(x)).shrn(1)
+    if (next.gte(x)) return x
+    x = next
+  }
+}
+
 export function checkPoolToAmm({supply, totalFundRaisingB, totalLockedAmount, totalSellA, migrateType ,decimalsA}: {
   supply: BN, totalSellA: BN, totalLockedAmount: BN, totalFundRaisingB: BN, migrateType: 'amm' | 'cpmm', decimalsA: number,
 }) {

@@ -39,6 +39,7 @@ import {
   getPdaCreatorVault,
   getPdaLaunchpadAuth,
   getPdaLaunchpadConfigId,
+  getPdaLegacyFeeVault,
   getPdaLaunchpadPoolId,
   getPdaLaunchpadVaultId,
   getPdaPlatformAllowConfig,
@@ -136,6 +137,31 @@ export interface SwapInfoReturnExt extends SwapInfoReturn {
 export default class LaunchpadModule extends ModuleBase {
   constructor(params: ModuleBaseProps) {
     super(params);
+  }
+
+  private async getClaimableFeeVaults(
+    programId: PublicKey,
+    list: { owner: PublicKey; mintB: PublicKey; current: PublicKey; authority: PublicKey }[],
+  ): Promise<PublicKey[][]> {
+    const candidates = list.flatMap((item) => [
+      { pubkey: item.current, authority: item.authority },
+      { pubkey: getPdaLegacyFeeVault(programId, item.owner, item.mintB).publicKey, authority: item.authority },
+    ]);
+    const infos = await getMultipleAccountsInfoWithCustomFlags(this.scope.connection, candidates);
+
+    return list.map((item, idx) => {
+      const vaults = infos
+        .slice(idx * 2, idx * 2 + 2)
+        .filter(({ accountInfo, authority }) => {
+          if (!accountInfo || accountInfo.data.length < 72) return false;
+          if (!accountInfo.owner.equals(TOKEN_PROGRAM_ID) && !accountInfo.owner.equals(TOKEN_2022_PROGRAM_ID))
+            return false;
+          if (!new PublicKey(accountInfo.data.subarray(32, 64)).equals(authority)) return false;
+          return !new BN(accountInfo.data.subarray(64, 72), "le").isZero();
+        })
+        .map(({ pubkey }) => pubkey);
+      return vaults.length ? vaults : [item.current];
+    });
   }
 
   private async getMintBTokenInfo({
@@ -284,7 +310,7 @@ export default class LaunchpadModule extends ModuleBase {
       mintDecimalsA: decimals,
       mintDecimalsB: mintBInfo?.decimals ?? mintBDecimals,
       supply,
-      totalSellA,
+      totalSellA: configInfo!.curveType === 0 ? totalSellA : initParam.c,
       mintA: new PublicKey(mintA),
       mintB,
       virtualA: initParam.a,
@@ -343,102 +369,106 @@ export default class LaunchpadModule extends ModuleBase {
     const platformCurveRuleId = platform.restrictCurveParam
       ? getPdaPlatformCurveRule(programId, platformId, configId).publicKey
       : undefined;
+    const platformAllowConfigId =
+      platform.restrictGlobalConfig || platformAllowConfig
+        ? getPdaPlatformAllowConfig(programId, platformId, configId).publicKey
+        : undefined;
 
     txBuilder.addInstruction({
       instructions: [
         token2022
           ? initializeWithToken2022(
-              programId,
-              feePayer ?? this.scope.ownerPubKey,
-              this.scope.ownerPubKey,
-              configId,
-              platformId,
-              authProgramId,
-              poolId,
-              mintA,
-              mintB,
-              vaultA,
-              vaultB,
-              mintBProgram,
+            programId,
+            feePayer ?? this.scope.ownerPubKey,
+            this.scope.ownerPubKey,
+            configId,
+            platformId,
+            authProgramId,
+            poolId,
+            mintA,
+            mintB,
+            vaultA,
+            vaultB,
+            mintBProgram,
 
-              decimals,
-              name,
-              symbol,
-              uri || "https://",
+            decimals,
+            name,
+            symbol,
+            uri || "https://",
 
-              {
-                type:
-                  curType === 0
-                    ? "ConstantCurve"
-                    : curType === 1
+            {
+              type:
+                curType === 0
+                  ? "ConstantCurve"
+                  : curType === 1
                     ? "FixedCurve"
                     : curType === 2
-                    ? "LinearCurve"
-                    : "ConstantCurve",
-                totalSellA,
-                migrateType,
-                supply,
-                totalFundRaisingB,
-              },
-              totalLockedAmount,
-              extraConfigs?.cliffPeriod ?? new BN(0),
-              extraConfigs?.unlockPeriod ?? new BN(0),
-              creatorFeeOn,
-              transferFeeExtensionParams,
-              platformAllowConfig ? getPdaPlatformAllowConfig(programId, platformId, configId).publicKey : undefined,
-              platformCurveRuleId,
-            )
+                      ? "LinearCurve"
+                      : "ConstantCurve",
+              totalSellA,
+              migrateType,
+              supply,
+              totalFundRaisingB,
+            },
+            totalLockedAmount,
+            extraConfigs?.cliffPeriod ?? new BN(0),
+            extraConfigs?.unlockPeriod ?? new BN(0),
+            creatorFeeOn,
+            transferFeeExtensionParams,
+            platformAllowConfigId,
+            platformCurveRuleId,
+          )
           : initializeV2(
-              programId,
-              feePayer ?? this.scope.ownerPubKey,
-              this.scope.ownerPubKey,
-              configId,
-              platformId,
-              authProgramId,
-              poolId,
-              mintA,
-              mintB,
-              vaultA,
-              vaultB,
-              metaId,
-              mintBProgram,
+            programId,
+            feePayer ?? this.scope.ownerPubKey,
+            this.scope.ownerPubKey,
+            configId,
+            platformId,
+            authProgramId,
+            poolId,
+            mintA,
+            mintB,
+            vaultA,
+            vaultB,
+            metaId,
+            mintBProgram,
 
-              decimals,
-              name,
-              symbol,
-              uri || "https://",
+            decimals,
+            name,
+            symbol,
+            uri || "https://",
 
-              {
-                type:
-                  curType === 0
-                    ? "ConstantCurve"
-                    : curType === 1
+            {
+              type:
+                curType === 0
+                  ? "ConstantCurve"
+                  : curType === 1
                     ? "FixedCurve"
                     : curType === 2
-                    ? "LinearCurve"
-                    : "ConstantCurve",
-                totalSellA,
-                migrateType,
-                supply,
-                totalFundRaisingB,
-              },
-              totalLockedAmount,
-              extraConfigs?.cliffPeriod ?? new BN(0),
-              extraConfigs?.unlockPeriod ?? new BN(0),
-              creatorFeeOn,
-              platformAllowConfig ? getPdaPlatformAllowConfig(programId, platformId, configId).publicKey : undefined,
-              platformCurveRuleId,
-            ),
+                      ? "LinearCurve"
+                      : "ConstantCurve",
+              totalSellA,
+              migrateType,
+              supply,
+              totalFundRaisingB,
+            },
+            totalLockedAmount,
+            extraConfigs?.cliffPeriod ?? new BN(0),
+            extraConfigs?.unlockPeriod ?? new BN(0),
+            creatorFeeOn,
+            platformAllowConfigId,
+            platformCurveRuleId,
+          ),
       ],
     });
 
     const epoch = token2022 ? await this.scope.connection.getEpochInfo() : undefined;
     const fee = transferFeeExtensionParams
       ? {
-          epoch: BigInt(epoch?.epoch || 0),
-          maximumFee: BigInt(transferFeeExtensionParams?.maxinumFee.toString() ?? 0),
-          transferFeeBasisPoints: transferFeeExtensionParams?.transferFeeBasePoints ?? 0,
-        }
+        epoch: BigInt(epoch?.epoch || 0),
+        maximumFee: BigInt(transferFeeExtensionParams?.maxinumFee.toString() ?? 0),
+        transferFeeBasisPoints: transferFeeExtensionParams?.transferFeeBasePoints ?? 0,
+      }
       : undefined;
 
     let swapInfo: SwapInfoReturn = {
@@ -481,12 +511,12 @@ export default class LaunchpadModule extends ModuleBase {
         skipCheckMintA: !fee,
         transferFeeConfigA: fee
           ? {
-              transferFeeConfigAuthority: authProgramId,
-              withdrawWithheldAuthority: authProgramId,
-              withheldAmount: BigInt(0),
-              olderTransferFee: fee,
-              newerTransferFee: fee,
-            }
+            transferFeeConfigAuthority: authProgramId,
+            withdrawWithheldAuthority: authProgramId,
+            withheldAmount: BigInt(0),
+            olderTransferFee: fee,
+            newerTransferFee: fee,
+          }
           : undefined,
         fromCreate: true,
       });
@@ -592,20 +622,20 @@ export default class LaunchpadModule extends ModuleBase {
         ),
         ...(useAta
           ? [
-              createAssociatedTokenAccountIdempotentInstruction(
-                this.scope.ownerPubKey,
-                userTokenAccountB!,
-                this.scope.ownerPubKey,
-                mintB,
-                mintBProgram,
-              ),
-              SystemProgram.transfer({
-                fromPubkey: this.scope.ownerPubKey,
-                toPubkey: userTokenAccountB!,
-                lamports: BigInt(buyAmount.toString()),
-              }),
-              createSyncNativeInstruction(userTokenAccountB!),
-            ]
+            createAssociatedTokenAccountIdempotentInstruction(
+              this.scope.ownerPubKey,
+              userTokenAccountB!,
+              this.scope.ownerPubKey,
+              mintB,
+              mintBProgram,
+            ),
+            SystemProgram.transfer({
+              fromPubkey: this.scope.ownerPubKey,
+              toPubkey: userTokenAccountB!,
+              lamports: BigInt(buyAmount.toString()),
+            }),
+            createSyncNativeInstruction(userTokenAccountB!),
+          ]
           : []),
       ],
     });
@@ -618,9 +648,9 @@ export default class LaunchpadModule extends ModuleBase {
           owner: this.scope.ownerPubKey,
           createInfo: mintBUseSOLBalance
             ? {
-                payer: this.scope.ownerPubKey!,
-                amount: buyAmount,
-              }
+              payer: this.scope.ownerPubKey!,
+              amount: buyAmount,
+            }
             : undefined,
           skipCloseAccount: !mintBUseSOLBalance,
           notUseTokenAccount: mintBUseSOLBalance,
@@ -846,9 +876,9 @@ export default class LaunchpadModule extends ModuleBase {
     const decimalAmountB = new Decimal(calculatedAmount.amountB.toString());
     const multiplier = slippage
       ? new Decimal(SLIPPAGE_UNIT.add(slippage).toNumber() / SLIPPAGE_UNIT.toNumber()).clampedTo(
-          0,
-          Number.MAX_SAFE_INTEGER,
-        )
+        0,
+        Number.MAX_SAFE_INTEGER,
+      )
       : new Decimal(1);
 
     const maxAmountB =
@@ -878,9 +908,9 @@ export default class LaunchpadModule extends ModuleBase {
         owner: this.scope.ownerPubKey,
         createInfo: mintBUseSOLBalance
           ? {
-              payer: this.scope.ownerPubKey!,
-              amount: calculatedAmount.amountB,
-            }
+            payer: this.scope.ownerPubKey!,
+            amount: maxAmountB,
+          }
           : undefined,
         skipCloseAccount: !mintBUseSOLBalance,
         notUseTokenAccount: mintBUseSOLBalance,
@@ -1232,9 +1262,9 @@ export default class LaunchpadModule extends ModuleBase {
 
         createInfo: mintBUseSOLBalance
           ? {
-              payer: this.scope.ownerPubKey!,
-              amount: 0,
-            }
+            payer: this.scope.ownerPubKey!,
+            amount: 0,
+          }
           : undefined,
         skipCloseAccount: !mintBUseSOLBalance,
         notUseTokenAccount: mintBUseSOLBalance,
@@ -1289,9 +1319,9 @@ export default class LaunchpadModule extends ModuleBase {
     const decimalAmountA = new Decimal(calculatedAmount.amountA.amount.toString());
     const multiplier = slippage
       ? new Decimal(SLIPPAGE_UNIT.add(slippage).toNumber() / SLIPPAGE_UNIT.toNumber()).clampedTo(
-          0,
-          Number.MAX_SAFE_INTEGER,
-        )
+        0,
+        Number.MAX_SAFE_INTEGER,
+      )
       : new Decimal(1);
 
     const maxSellAmountA =
@@ -1846,8 +1876,15 @@ export default class LaunchpadModule extends ModuleBase {
   }: ClaimVaultPlatformFee<T>): Promise<MakeTxData> {
     const txBuilder = this.createTxBuilder(feePayer);
 
-    const platformFeeVault = getPdaPlatformVault(programId, platformId, mintB).publicKey;
     const platformFeeAuth = getPdaPlatformFeeVaultAuth(programId).publicKey;
+    const [platformFeeVaults] = await this.getClaimableFeeVaults(programId, [
+      {
+        owner: platformId,
+        mintB,
+        current: getPdaPlatformVault(programId, platformId, mintB).publicKey,
+        authority: platformFeeAuth,
+      },
+    ]);
     const { mintBProgram } = await this.getMintBTokenInfo({ mintB, mintBProgram: propsMintBProgram });
 
     const userTokenAccount = this.scope.account.getAssociatedTokenAccount(mintB, mintBProgram);
@@ -1861,15 +1898,17 @@ export default class LaunchpadModule extends ModuleBase {
           mintB,
           mintBProgram,
         ),
-        claimPlatformFeeFromVault(
-          programId,
-          platformId,
-          claimFeeWallet ?? this.scope.ownerPubKey,
-          platformFeeAuth,
-          platformFeeVault,
-          userTokenAccount,
-          mintB,
-          mintBProgram,
+        ...platformFeeVaults.map((platformFeeVault) =>
+          claimPlatformFeeFromVault(
+            programId,
+            platformId,
+            claimFeeWallet ?? this.scope.ownerPubKey,
+            platformFeeAuth,
+            platformFeeVault,
+            userTokenAccount,
+            mintB,
+            mintBProgram,
+          ),
         ),
       ],
     });
@@ -1895,13 +1934,22 @@ export default class LaunchpadModule extends ModuleBase {
   }: ClaimMultipleVaultPlatformFee<T>): Promise<MakeMultiTxData<T>> {
     const txBuilder = this.createTxBuilder(feePayer);
 
-    // const platformFeeVault = getPdaPlatformVault(programId, platformId, mintB).publicKey;
-
     const tokenAccountRecord: Record<string, PublicKey> = {};
 
-    for (const platform of platformList) {
-      const platformFeeAuth = getPdaPlatformFeeVaultAuth(programId).publicKey;
-      const platformFeeVault = getPdaPlatformVault(programId, platform.id, platform.mintB).publicKey;
+    const platformFeeAuth = getPdaPlatformFeeVaultAuth(programId).publicKey;
+    const platformFeeVaultList = await this.getClaimableFeeVaults(
+      programId,
+      platformList.map((platform) => ({
+        owner: platform.id,
+        mintB: platform.mintB,
+        current: getPdaPlatformVault(programId, platform.id, platform.mintB).publicKey,
+        authority: platformFeeAuth,
+      })),
+    );
+
+    for (let platformIdx = 0; platformIdx < platformList.length; platformIdx++) {
+      const platform = platformList[platformIdx];
+      const platformFeeVaults = platformFeeVaultList[platformIdx];
       const useSolBalance = platform.mintB.equals(NATIVE_MINT) && unwrapSol;
       let userTokenAccount: PublicKey | undefined = tokenAccountRecord[platform.mintB.toBase58()];
 
@@ -1913,9 +1961,9 @@ export default class LaunchpadModule extends ModuleBase {
             owner: this.scope.ownerPubKey,
             createInfo: useSolBalance
               ? {
-                  payer: this.scope.ownerPubKey!,
-                  amount: 0,
-                }
+                payer: this.scope.ownerPubKey!,
+                amount: 0,
+              }
               : undefined,
             skipCloseAccount: !useSolBalance,
             notUseTokenAccount: useSolBalance,
@@ -1934,7 +1982,7 @@ export default class LaunchpadModule extends ModuleBase {
       }
 
       txBuilder.addInstruction({
-        instructions: [
+        instructions: platformFeeVaults.map((platformFeeVault) =>
           claimPlatformFeeFromVault(
             programId,
             platform.id,
@@ -1945,7 +1993,7 @@ export default class LaunchpadModule extends ModuleBase {
             platform.mintB,
             platform.mintBProgram ?? TOKEN_PROGRAM_ID,
           ),
-        ],
+        ),
       });
     }
 
@@ -1965,8 +2013,15 @@ export default class LaunchpadModule extends ModuleBase {
   }: ClaimCreatorFee<T>): Promise<MakeTxData> {
     const txBuilder = this.createTxBuilder(feePayer);
 
-    const creatorFeeVault = getPdaCreatorVault(programId, this.scope.ownerPubKey, mintB).publicKey;
     const creatorFeeVaultAuth = getPdaCreatorFeeVaultAuth(programId).publicKey;
+    const [creatorFeeVaults] = await this.getClaimableFeeVaults(programId, [
+      {
+        owner: this.scope.ownerPubKey,
+        mintB,
+        current: getPdaCreatorVault(programId, this.scope.ownerPubKey, mintB).publicKey,
+        authority: creatorFeeVaultAuth,
+      },
+    ]);
     const { mintBProgram } = await this.getMintBTokenInfo({ mintB, mintBProgram: propsMintBProgram });
     const userTokenAccount = this.scope.account.getAssociatedTokenAccount(mintB, mintBProgram);
 
@@ -1979,14 +2034,16 @@ export default class LaunchpadModule extends ModuleBase {
           mintB,
           mintBProgram,
         ),
-        claimCreatorFee(
-          programId,
-          this.scope.ownerPubKey,
-          creatorFeeVaultAuth,
-          creatorFeeVault,
-          userTokenAccount!,
-          mintB,
-          mintBProgram,
+        ...creatorFeeVaults.map((creatorFeeVault) =>
+          claimCreatorFee(
+            programId,
+            this.scope.ownerPubKey,
+            creatorFeeVaultAuth,
+            creatorFeeVault,
+            userTokenAccount!,
+            mintB,
+            mintBProgram,
+          ),
         ),
       ],
     });
@@ -2009,11 +2066,20 @@ export default class LaunchpadModule extends ModuleBase {
   }: ClaimMultiCreatorFee<T>): Promise<MakeMultiTxData<T>> {
     const txBuilder = this.createTxBuilder(feePayer);
 
-    mintBList.forEach((mint) => {
+    const creatorFeeVaultAuth = getPdaCreatorFeeVaultAuth(programId).publicKey;
+    const creatorFeeVaultList = await this.getClaimableFeeVaults(
+      programId,
+      mintBList.map((mint) => ({
+        owner: this.scope.ownerPubKey,
+        mintB: mint.pubKey,
+        current: getPdaCreatorVault(programId, this.scope.ownerPubKey, mint.pubKey).publicKey,
+        authority: creatorFeeVaultAuth,
+      })),
+    );
+
+    mintBList.forEach((mint, mintIdx) => {
       const mintB = mint.pubKey;
       const mintBProgram = mint.programId ?? TOKEN_PROGRAM_ID;
-      const creatorFeeVault = getPdaCreatorVault(programId, this.scope.ownerPubKey, mintB).publicKey;
-      const creatorFeeVaultAuth = getPdaCreatorFeeVaultAuth(programId).publicKey;
       const userTokenAccount = this.scope.account.getAssociatedTokenAccount(mintB, mintBProgram);
 
       txBuilder.addInstruction({
@@ -2025,14 +2091,16 @@ export default class LaunchpadModule extends ModuleBase {
             mintB,
             mintBProgram,
           ),
-          claimCreatorFee(
-            programId,
-            this.scope.ownerPubKey,
-            creatorFeeVaultAuth,
-            creatorFeeVault,
-            userTokenAccount!,
-            mintB,
-            mintBProgram,
+          ...creatorFeeVaultList[mintIdx].map((creatorFeeVault) =>
+            claimCreatorFee(
+              programId,
+              this.scope.ownerPubKey,
+              creatorFeeVaultAuth,
+              creatorFeeVault,
+              userTokenAccount!,
+              mintB,
+              mintBProgram,
+            ),
           ),
         ],
       });

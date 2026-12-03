@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { findProgramAddress, ProgramAddress } from "@/common";
-import { u16ToBytes, POOL_SEED, POOL_VAULT_SEED } from "../clmm";
+import { u16ToBytesBE, POOL_SEED, POOL_VAULT_SEED } from "../clmm";
 
 export const AUTH_SEED = Buffer.from("vault_auth_seed", "utf8");
 export const CONFIG_SEED = Buffer.from("global_config", "utf8");
@@ -8,6 +8,8 @@ export const POOL_VESTING_SEED = Buffer.from("pool_vesting", "utf8");
 export const PLATFORM_SEED = Buffer.from("platform_config", "utf8");
 export const PLATFORM_FEE_VAULT_AUTH_SEED = Buffer.from("platform_fee_vault_auth_seed", "utf8");
 export const CREATOR_FEE_VAULT_AUTH_SEED = Buffer.from("creator_fee_vault_auth_seed", "utf8");
+export const PLATFORM_FEE_VAULT_SEED = Buffer.from("platform_fee_vault_seed", "utf8");
+export const CREATOR_FEE_VAULT_SEED = Buffer.from("creator_fee_vault_seed", "utf8");
 export const PLATFORM_GLOBAL_ACCESS_SEED = Buffer.from("platform_global_access", "utf8");
 export const PLATFORM_ALLOW_CONFIG_SEED = Buffer.from("platform_allow_config", "utf8");
 export const PLATFORM_CURVE_RULE_SEED = Buffer.from("platform_curve_rule", "utf8");
@@ -22,7 +24,7 @@ export function getPdaLaunchpadConfigId(
   curveType: number,
   index: number,
 ): ProgramAddress {
-  return findProgramAddress([CONFIG_SEED, mintB.toBuffer(), u8ToBytes(curveType), u16ToBytes(index)], programId);
+  return findProgramAddress([CONFIG_SEED, mintB.toBuffer(), u8ToBytes(curveType), u16ToBytesBE(index)], programId);
 }
 
 export function getPdaLaunchpadPoolId(programId: PublicKey, mintA: PublicKey, mintB: PublicKey): ProgramAddress {
@@ -60,7 +62,11 @@ export function getPdaVestId(programId: PublicKey, poolId: PublicKey, owner: Pub
 }
 
 export function getPdaPlatformVault(programId: PublicKey, platformId: PublicKey, mintB: PublicKey): ProgramAddress {
-  return findProgramAddress([platformId.toBuffer(), mintB.toBuffer()], programId);
+  return findProgramAddress([PLATFORM_FEE_VAULT_SEED, platformId.toBuffer(), mintB.toBuffer()], programId);
+}
+
+export function getPdaLegacyFeeVault(programId: PublicKey, owner: PublicKey, mintB: PublicKey): ProgramAddress {
+  return findProgramAddress([owner.toBuffer(), mintB.toBuffer()], programId);
 }
 
 export function getPdaPlatformFeeVaultAuth(programId: PublicKey): ProgramAddress {
@@ -68,7 +74,7 @@ export function getPdaPlatformFeeVaultAuth(programId: PublicKey): ProgramAddress
 }
 
 export function getPdaCreatorVault(programId: PublicKey, creator: PublicKey, mintB: PublicKey): ProgramAddress {
-  return findProgramAddress([creator.toBuffer(), mintB.toBuffer()], programId);
+  return findProgramAddress([CREATOR_FEE_VAULT_SEED, creator.toBuffer(), mintB.toBuffer()], programId);
 }
 
 export function getPdaCreatorFeeVaultAuth(programId: PublicKey): ProgramAddress {
