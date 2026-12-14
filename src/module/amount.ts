@@ -57,6 +57,8 @@ export class TokenAmount extends Fraction {
 
     if (isRaw) {
       parsedAmount = parseBigNumberish(amount);
+    } else if (BN.isBN(amount)) {
+      parsedAmount = amount.mul(multiplier);
     } else {
       let integralAmount = new BN(0);
       let fractionalAmount = new BN(0);
@@ -159,6 +161,8 @@ export class CurrencyAmount extends Fraction {
 
     if (isRaw) {
       parsedAmount = parseBigNumberish(amount);
+    } else if (BN.isBN(amount)) {
+      parsedAmount = amount.mul(multiplier);
     } else {
       let integralAmount = new BN(0);
       let fractionalAmount = new BN(0);
