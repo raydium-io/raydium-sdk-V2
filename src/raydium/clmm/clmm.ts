@@ -375,7 +375,10 @@ export class Clmm extends ModuleBase {
   }
 
   public async createCustomizablePoolV2<T extends TxVersion>(
-    props: Omit<CreateCustomizablePool<T>, "collectFeeOn">,
+    props: Omit<CreateCustomizablePool<T>, "collectFeeOn"> & {
+      /** Skip the availability scan and use this seed (1–65535). forerunCreate defaults to 1. */
+      seedIndex?: number;
+    },
   ): Promise<MakeTxData<T, { mockPoolInfo: ApiV3PoolInfoConcentratedItem; address: ClmmKeys }>> {
     const {
       programId,
@@ -421,18 +424,23 @@ export class Clmm extends ModuleBase {
 
     const [mintAAddress, mintBAddress] = [new PublicKey(mintA.address), new PublicKey(mintB.address)];
 
-    // check which seed index is available
-    const poolIdList = forerunCreate
-      ? []
-      : new Array(100)
-          .fill(0)
-          .map(
-            (_, i) => getPdaCustomizablePoolV2Id(programId, ammConfig.id, mintAAddress, mintBAddress, i + 1).publicKey,
-          );
-    const data = forerunCreate
-      ? []
-      : await getMultipleAccountsInfo(this.scope.connection, poolIdList, { commitment: "confirmed" });
-    const seedIndex = Math.max(forerunCreate ? 1 : data.findIndex((d) => d === null) + 1, 1);
+    let seedIndex = props.seedIndex;
+    if (seedIndex !== undefined) {
+      if (!Number.isInteger(seedIndex) || seedIndex < 1 || seedIndex > 65535) {
+        throw new Error("seedIndex must be an integer between 1 and 65535");
+      }
+    } else if (forerunCreate) {
+      seedIndex = 1;
+    } else {
+      const poolIdList = Array.from(
+        { length: 100 },
+        (_, i) => getPdaCustomizablePoolV2Id(programId, ammConfig.id, mintAAddress, mintBAddress, i + 1).publicKey,
+      );
+      const data = await getMultipleAccountsInfo(this.scope.connection, poolIdList, { commitment: "confirmed" });
+      const freeIndex = data.findIndex((account) => account === null);
+      if (freeIndex === -1) throw new Error("No available seed index in 1-100. Pass an explicit seedIndex.");
+      seedIndex = freeIndex + 1;
+    }
 
     // const desc = getCollectFeeOnDescription(collectFeeOn);
     if (!forerunCreate && dynamicFeeConfig) {
