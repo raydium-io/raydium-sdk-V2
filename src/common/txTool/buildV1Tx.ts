@@ -18,9 +18,7 @@ import {
   createTransactionMessage,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
-  setTransactionMessageComputeUnitLimit,
-  setTransactionMessagePriorityFeeLamports,
-  setTransactionMessageLoadedAccountsDataSizeLimit,
+  setTransactionMessageConfig,
   appendTransactionMessageInstruction,
   type TransactionMessage,
   type TransactionMessageWithFeePayer,
@@ -52,6 +50,7 @@ export interface BuildV1TxParams {
   computeUnitLimit: number;
   /** v1 priority fee (total lamports; note v1 switched from micro-lamports/CU to total lamports) */
   priorityFeeLamports?: number | bigint;
+  heapSize?: number;
   /** Loaded accounts data size limit (bytes); in v1 it goes into the config mask, not a ComputeBudget instruction */
   loadedAccountsDataSize?: number;
 }
@@ -87,6 +86,7 @@ export function buildV1Transaction({
   lastValidBlockHeight,
   computeUnitLimit,
   priorityFeeLamports,
+  heapSize,
   loadedAccountsDataSize,
 }: BuildV1TxParams): Transaction {
   // v1 has no implicit default: a compute unit limit of 0 makes the transaction fail at runtime, so reject it up front
@@ -111,12 +111,14 @@ export function buildV1Transaction({
   );
 
   // 2.5 In v1 the compute budget is written into the config mask (not a ComputeBudget instruction); the priority fee is total lamports
-  const baseMessage = setTransactionMessageLoadedAccountsDataSizeLimit(
-    loadedAccountsDataSize,
-    setTransactionMessagePriorityFeeLamports(
-      priorityFeeLamports === undefined ? undefined : BigInt(priorityFeeLamports),
-      setTransactionMessageComputeUnitLimit(computeUnitLimit, lifetimeMessage),
-    ),
+  const baseMessage = setTransactionMessageConfig(
+    {
+      computeUnitLimit,
+      heapSize,
+      loadedAccountsDataSizeLimit: loadedAccountsDataSize,
+      priorityFeeLamports: priorityFeeLamports === undefined ? undefined : BigInt(priorityFeeLamports),
+    },
+    lifetimeMessage,
   );
 
   // 3. Append the converted Raydium instructions one by one (use the singular append: the plural 8.x signature's

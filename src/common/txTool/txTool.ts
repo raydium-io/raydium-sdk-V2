@@ -1,5 +1,6 @@
 import {
   Commitment,
+  ComputeBudgetProgram,
   Connection,
   PublicKey,
   sendAndConfirmTransaction,
@@ -265,7 +266,55 @@ export class TxBuilder {
    * setCustomComputeBudget as well as any the caller pushed in directly - or they would be applied twice.
    */
   get pureAllInstructions(): TransactionInstruction[] {
-    return [...this.instructions, ...this.endInstructions];
+    return [...this.instructions, ...this.endInstructions].filter(
+      (ix) => !ix.programId.equals(ComputeBudgetProgram.programId),
+    );
+  }
+
+  private async resolveV1Budget(config?: ComputeBudgetConfig, units?: number, fee?: number | bigint) {
+    // Composed builders can supply legacy budget instructions in either instruction list.
+    // Read them once before splitting so every V1 message gets the same config.
+    const inline: { units?: number; microLamports?: bigint; loadedAccountsDataSize?: number; heapSize?: number } = {};
+    const seen = new Set<number>();
+    for (const { programId, data } of [...this.instructions, ...this.endInstructions]) {
+      if (!programId.equals(ComputeBudgetProgram.programId)) continue;
+      const tag = data[0];
+      if (seen.has(tag)) throw new Error("Duplicate ComputeBudget instruction");
+      seen.add(tag);
+      if (data.length !== (tag === 3 ? 9 : 5)) throw new Error("Invalid ComputeBudget instruction length");
+      switch (tag) {
+        case 1:
+          inline.heapSize = data.readUInt32LE(1);
+          break;
+        case 2:
+          inline.units = data.readUInt32LE(1);
+          break;
+        case 3:
+          inline.microLamports = data.readBigUInt64LE(1);
+          break;
+        case 4:
+          inline.loadedAccountsDataSize = data.readUInt32LE(1);
+          break;
+        default:
+          throw new Error("Unsupported ComputeBudget instruction for V1");
+      }
+    }
+
+    // Explicit V1 values take precedence over a configured budget, then inline instructions.
+    const budget = config ?? this.computeBudgetConfig;
+    const needsEstimate = (units ?? inline.units) === undefined || (fee ?? inline.microLamports) === undefined;
+    const estimate = !budget && needsEstimate ? await this.getComputeBudgetConfig() : undefined;
+    const computeUnitLimit = units ?? budget?.units ?? inline.units ?? estimate?.units ?? 600000;
+    const price = budget?.microLamports ?? inline.microLamports ?? estimate?.microLamports;
+    const micro = BigInt(1_000_000);
+    const priorityFeeLamports =
+      fee ?? (price ? (BigInt(price) * BigInt(computeUnitLimit) + micro - BigInt(1)) / micro : undefined);
+    return {
+      computeUnitLimit,
+      priorityFeeLamports,
+      heapSize: inline.heapSize,
+      loadedAccountsDataSize: budget?.loadedAccountsDataSize ?? inline.loadedAccountsDataSize ?? estimate?.loadedAccountsDataSize,
+    };
   }
 
   public async getComputeBudgetConfig(): Promise<ComputeBudgetConfig | undefined> {
@@ -726,7 +775,8 @@ export class TxBuilder {
       priorityFeeLamports?: number | bigint;
       /**
        * v0-style compute budget config; it is converted automatically into v1's computeUnitLimit / priorityFeeLamports.
-       * Precedence: explicitly passed computeUnitLimit / priorityFeeLamports > computeBudgetConfig > getComputeBudgetConfig()
+       * V1 fields override the supplied or stored config, followed by inline ComputeBudget instructions.
+       * Without a config, missing limits and prices fall back to getComputeBudgetConfig().
        */
       computeBudgetConfig?: ComputeBudgetConfig;
       /**
@@ -756,25 +806,14 @@ export class TxBuilder {
       lastValidBlockHeight = lastValidBlockHeight ?? latest.lastValidBlockHeight;
     }
 
-    // compute budget: explicit params win, otherwise derive from computeBudgetConfig (prop) > the config stored by addCustomComputeBudget > getComputeBudgetConfig()
-    const budgetConfig = propComputeBudgetConfig ?? this.computeBudgetConfig ?? (await this.getComputeBudgetConfig());
-
-    // computeUnitLimit fallback: v1 has no implicit default, and a missing one makes the transaction fail
-    const computeUnitLimit = propComputeUnitLimit ?? budgetConfig?.units ?? 600000;
-
-    // priorityFeeLamports: v1 wants total lamports; v0's microLamports is a per-CU price, so multiply by units (rounding up)
-    let priorityFeeLamports = propPriorityFeeLamports;
-    if (priorityFeeLamports === undefined && budgetConfig?.microLamports) {
-      const MICRO = BigInt(1_000_000);
-      priorityFeeLamports =
-        (BigInt(budgetConfig.microLamports) * BigInt(computeUnitLimit) + (MICRO - BigInt(1))) / MICRO;
-    }
+    const budget = await this.resolveV1Budget(propComputeBudgetConfig, propComputeUnitLimit, propPriorityFeeLamports);
+    const { computeUnitLimit, priorityFeeLamports, heapSize } = budget;
 
     if (this.owner?.signer && !this.signers.some((s) => s.publicKey.equals(this.owner!.publicKey)))
       this.signers.push(this.owner.signer);
 
     // loadedAccountsDataSize precedence: explicitly specified > measured (autoLoadedAccountsDataSize) > the fixed 8MB default
-    let loadedAccountsDataSize = budgetConfig?.loadedAccountsDataSize;
+    let loadedAccountsDataSize = budget.loadedAccountsDataSize;
     if (loadedAccountsDataSize === undefined && autoLoadedAccountsDataSize) {
       loadedAccountsDataSize = await calcLoadedAccountsDataSize(this.connection, this.pureAllInstructions);
     }
@@ -786,6 +825,7 @@ export class TxBuilder {
       lastValidBlockHeight,
       computeUnitLimit,
       priorityFeeLamports,
+      heapSize,
       loadedAccountsDataSize,
       instructions: this.pureAllInstructions,
     });
@@ -1752,6 +1792,7 @@ export class TxBuilder {
    *   which is 12 at the default 600000 units (identical to v0) and 28 at the 1.4M ceiling. Account heavy
    *   instructions get split by the account cap well before the count limit matters, so the limit really only
    *   guards the cheap-instruction case, where compute is the thing worth guarding
+   * - Inline ComputeBudget instructions are converted once using buildV1 precedence for every split transaction.
    * - a 2.x Transaction is immutable, so nothing is signed here; signing happens inside execute, and the
    *   `recentBlockHash` execute param is ignored (the blockhash is already baked into messageBytes)
    */
@@ -1796,15 +1837,8 @@ export class TxBuilder {
       lastValidBlockHeight = lastValidBlockHeight ?? latest.lastValidBlockHeight;
     }
 
-    // same precedence as buildV1: explicit params > computeBudgetConfig (prop) > setCustomComputeBudget > getComputeBudgetConfig()
-    const budgetConfig = propComputeBudgetConfig ?? this.computeBudgetConfig ?? (await this.getComputeBudgetConfig());
-    const computeUnitLimit = propComputeUnitLimit ?? budgetConfig?.units ?? 600000;
-    let priorityFeeLamports = propPriorityFeeLamports;
-    if (priorityFeeLamports === undefined && budgetConfig?.microLamports) {
-      const MICRO = BigInt(1_000_000);
-      priorityFeeLamports =
-        (BigInt(budgetConfig.microLamports) * BigInt(computeUnitLimit) + (MICRO - BigInt(1))) / MICRO;
-    }
+    const budget = await this.resolveV1Budget(propComputeBudgetConfig, propComputeUnitLimit, propPriorityFeeLamports);
+    const { computeUnitLimit, priorityFeeLamports, heapSize } = budget;
 
     // budget the instruction count off the compute budget rather than hardcoding it: compute, not size, is what
     // caps a v1 transaction once the 64 account limit has had its say
@@ -1813,8 +1847,9 @@ export class TxBuilder {
     console.log("sizeCheckBuildV1: computeUnitLimit", computeUnitLimit, "insCountLimit", insCountLimit);
 
     const sourceInstructions = this.pureAllInstructions;
+    const splitPoints = splitIns.filter((ix) => !ix.programId.equals(ComputeBudgetProgram.programId));
 
-    let loadedAccountsDataSize = budgetConfig?.loadedAccountsDataSize;
+    let loadedAccountsDataSize = budget.loadedAccountsDataSize;
     if (loadedAccountsDataSize === undefined && autoLoadedAccountsDataSize)
       loadedAccountsDataSize = await calcLoadedAccountsDataSize(this.connection, sourceInstructions);
     loadedAccountsDataSize = loadedAccountsDataSize ?? DEFAULT_LOADED_ACCOUNTS_DATA_SIZE;
@@ -1831,6 +1866,7 @@ export class TxBuilder {
         lastValidBlockHeight: lastValidBlockHeight!,
         computeUnitLimit,
         priorityFeeLamports,
+        heapSize,
         loadedAccountsDataSize,
         instructions,
       });
@@ -1866,13 +1902,14 @@ export class TxBuilder {
     let splitInsIdx = 0;
     sourceInstructions.forEach((item) => {
       if (
-        item !== splitIns[splitInsIdx] &&
+        item !== splitPoints[splitInsIdx] &&
         instructionQueue.length < insCountLimit &&
         checkV1TxSize({
           instructions: [...instructionQueue, item],
           payer: this.feePayer,
           computeUnitLimit,
           priorityFeeLamports,
+          heapSize,
           loadedAccountsDataSize,
           recentBlockhash,
           lastValidBlockHeight,
@@ -1882,7 +1919,7 @@ export class TxBuilder {
         instructionQueue.push(item);
       } else {
         if (instructionQueue.length === 0) throw Error("item ins too big");
-        splitInsIdx += item === splitIns[splitInsIdx] ? 1 : 0;
+        splitInsIdx += item === splitPoints[splitInsIdx] ? 1 : 0;
         pushTx(instructionQueue);
         instructionQueue = [item];
       }

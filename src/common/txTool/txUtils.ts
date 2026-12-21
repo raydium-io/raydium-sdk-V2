@@ -325,6 +325,7 @@ export function checkV1TxSize({
   payer,
   computeUnitLimit = 600000,
   priorityFeeLamports,
+  heapSize,
   loadedAccountsDataSize,
   recentBlockhash = Keypair.generate().publicKey.toString(),
   lastValidBlockHeight = 0,
@@ -334,6 +335,7 @@ export function checkV1TxSize({
   /** Must match the value handed to buildV1Transaction; it is part of the config mask */
   computeUnitLimit?: number;
   priorityFeeLamports?: number | bigint;
+  heapSize?: number;
   loadedAccountsDataSize?: number;
   recentBlockhash?: string;
   lastValidBlockHeight?: number | bigint;
@@ -346,6 +348,7 @@ export function checkV1TxSize({
         lastValidBlockHeight,
         computeUnitLimit,
         priorityFeeLamports,
+        heapSize,
         loadedAccountsDataSize,
         instructions,
       }),
