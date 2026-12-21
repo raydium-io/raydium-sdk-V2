@@ -65,10 +65,6 @@ export function getPdaPlatformVault(programId: PublicKey, platformId: PublicKey,
   return findProgramAddress([PLATFORM_FEE_VAULT_SEED, platformId.toBuffer(), mintB.toBuffer()], programId);
 }
 
-export function getPdaLegacyFeeVault(programId: PublicKey, owner: PublicKey, mintB: PublicKey): ProgramAddress {
-  return findProgramAddress([owner.toBuffer(), mintB.toBuffer()], programId);
-}
-
 export function getPdaPlatformFeeVaultAuth(programId: PublicKey): ProgramAddress {
   return findProgramAddress([PLATFORM_FEE_VAULT_AUTH_SEED], programId);
 }

@@ -39,11 +39,9 @@ import {
   getPdaCreatorVault,
   getPdaLaunchpadAuth,
   getPdaLaunchpadConfigId,
-  getPdaLegacyFeeVault,
   getPdaLaunchpadPoolId,
   getPdaLaunchpadVaultId,
   getPdaPlatformAllowConfig,
-  getPdaPlatformConfigAccess,
   getPdaPlatformCurveRule,
   getPdaPlatformFeeVaultAuth,
   getPdaPlatformId,
@@ -143,10 +141,7 @@ export default class LaunchpadModule extends ModuleBase {
     programId: PublicKey,
     list: { owner: PublicKey; mintB: PublicKey; current: PublicKey; authority: PublicKey }[],
   ): Promise<PublicKey[][]> {
-    const candidates = list.flatMap((item) => [
-      { pubkey: item.current, authority: item.authority },
-      { pubkey: getPdaLegacyFeeVault(programId, item.owner, item.mintB).publicKey, authority: item.authority },
-    ]);
+    const candidates = list.flatMap((item) => [{ pubkey: item.current, authority: item.authority }]);
     const infos = await getMultipleAccountsInfoWithCustomFlags(this.scope.connection, candidates);
 
     return list.map((item, idx) => {
@@ -378,97 +373,97 @@ export default class LaunchpadModule extends ModuleBase {
       instructions: [
         token2022
           ? initializeWithToken2022(
-            programId,
-            feePayer ?? this.scope.ownerPubKey,
-            this.scope.ownerPubKey,
-            configId,
-            platformId,
-            authProgramId,
-            poolId,
-            mintA,
-            mintB,
-            vaultA,
-            vaultB,
-            mintBProgram,
+              programId,
+              feePayer ?? this.scope.ownerPubKey,
+              this.scope.ownerPubKey,
+              configId,
+              platformId,
+              authProgramId,
+              poolId,
+              mintA,
+              mintB,
+              vaultA,
+              vaultB,
+              mintBProgram,
 
-            decimals,
-            name,
-            symbol,
-            uri || "https://",
+              decimals,
+              name,
+              symbol,
+              uri || "https://",
 
-            {
-              type:
-                curType === 0
-                  ? "ConstantCurve"
-                  : curType === 1
+              {
+                type:
+                  curType === 0
+                    ? "ConstantCurve"
+                    : curType === 1
                     ? "FixedCurve"
                     : curType === 2
-                      ? "LinearCurve"
-                      : "ConstantCurve",
-              totalSellA,
-              migrateType,
-              supply,
-              totalFundRaisingB,
-            },
-            totalLockedAmount,
-            extraConfigs?.cliffPeriod ?? new BN(0),
-            extraConfigs?.unlockPeriod ?? new BN(0),
-            creatorFeeOn,
-            transferFeeExtensionParams,
-            platformAllowConfigId,
-            platformCurveRuleId,
-          )
+                    ? "LinearCurve"
+                    : "ConstantCurve",
+                totalSellA,
+                migrateType,
+                supply,
+                totalFundRaisingB,
+              },
+              totalLockedAmount,
+              extraConfigs?.cliffPeriod ?? new BN(0),
+              extraConfigs?.unlockPeriod ?? new BN(0),
+              creatorFeeOn,
+              transferFeeExtensionParams,
+              platformAllowConfigId,
+              platformCurveRuleId,
+            )
           : initializeV2(
-            programId,
-            feePayer ?? this.scope.ownerPubKey,
-            this.scope.ownerPubKey,
-            configId,
-            platformId,
-            authProgramId,
-            poolId,
-            mintA,
-            mintB,
-            vaultA,
-            vaultB,
-            metaId,
-            mintBProgram,
+              programId,
+              feePayer ?? this.scope.ownerPubKey,
+              this.scope.ownerPubKey,
+              configId,
+              platformId,
+              authProgramId,
+              poolId,
+              mintA,
+              mintB,
+              vaultA,
+              vaultB,
+              metaId,
+              mintBProgram,
 
-            decimals,
-            name,
-            symbol,
-            uri || "https://",
+              decimals,
+              name,
+              symbol,
+              uri || "https://",
 
-            {
-              type:
-                curType === 0
-                  ? "ConstantCurve"
-                  : curType === 1
+              {
+                type:
+                  curType === 0
+                    ? "ConstantCurve"
+                    : curType === 1
                     ? "FixedCurve"
                     : curType === 2
-                      ? "LinearCurve"
-                      : "ConstantCurve",
-              totalSellA,
-              migrateType,
-              supply,
-              totalFundRaisingB,
-            },
-            totalLockedAmount,
-            extraConfigs?.cliffPeriod ?? new BN(0),
-            extraConfigs?.unlockPeriod ?? new BN(0),
-            creatorFeeOn,
-            platformAllowConfigId,
-            platformCurveRuleId,
-          ),
+                    ? "LinearCurve"
+                    : "ConstantCurve",
+                totalSellA,
+                migrateType,
+                supply,
+                totalFundRaisingB,
+              },
+              totalLockedAmount,
+              extraConfigs?.cliffPeriod ?? new BN(0),
+              extraConfigs?.unlockPeriod ?? new BN(0),
+              creatorFeeOn,
+              platformAllowConfigId,
+              platformCurveRuleId,
+            ),
       ],
     });
 
     const epoch = token2022 ? await this.scope.connection.getEpochInfo() : undefined;
     const fee = transferFeeExtensionParams
       ? {
-        epoch: BigInt(epoch?.epoch || 0),
-        maximumFee: BigInt(transferFeeExtensionParams?.maxinumFee.toString() ?? 0),
-        transferFeeBasisPoints: transferFeeExtensionParams?.transferFeeBasePoints ?? 0,
-      }
+          epoch: BigInt(epoch?.epoch || 0),
+          maximumFee: BigInt(transferFeeExtensionParams?.maxinumFee.toString() ?? 0),
+          transferFeeBasisPoints: transferFeeExtensionParams?.transferFeeBasePoints ?? 0,
+        }
       : undefined;
 
     let swapInfo: SwapInfoReturn = {
@@ -511,12 +506,12 @@ export default class LaunchpadModule extends ModuleBase {
         skipCheckMintA: !fee,
         transferFeeConfigA: fee
           ? {
-            transferFeeConfigAuthority: authProgramId,
-            withdrawWithheldAuthority: authProgramId,
-            withheldAmount: BigInt(0),
-            olderTransferFee: fee,
-            newerTransferFee: fee,
-          }
+              transferFeeConfigAuthority: authProgramId,
+              withdrawWithheldAuthority: authProgramId,
+              withheldAmount: BigInt(0),
+              olderTransferFee: fee,
+              newerTransferFee: fee,
+            }
           : undefined,
         fromCreate: true,
       });
@@ -622,20 +617,20 @@ export default class LaunchpadModule extends ModuleBase {
         ),
         ...(useAta
           ? [
-            createAssociatedTokenAccountIdempotentInstruction(
-              this.scope.ownerPubKey,
-              userTokenAccountB!,
-              this.scope.ownerPubKey,
-              mintB,
-              mintBProgram,
-            ),
-            SystemProgram.transfer({
-              fromPubkey: this.scope.ownerPubKey,
-              toPubkey: userTokenAccountB!,
-              lamports: BigInt(buyAmount.toString()),
-            }),
-            createSyncNativeInstruction(userTokenAccountB!),
-          ]
+              createAssociatedTokenAccountIdempotentInstruction(
+                this.scope.ownerPubKey,
+                userTokenAccountB!,
+                this.scope.ownerPubKey,
+                mintB,
+                mintBProgram,
+              ),
+              SystemProgram.transfer({
+                fromPubkey: this.scope.ownerPubKey,
+                toPubkey: userTokenAccountB!,
+                lamports: BigInt(buyAmount.toString()),
+              }),
+              createSyncNativeInstruction(userTokenAccountB!),
+            ]
           : []),
       ],
     });
@@ -648,9 +643,9 @@ export default class LaunchpadModule extends ModuleBase {
           owner: this.scope.ownerPubKey,
           createInfo: mintBUseSOLBalance
             ? {
-              payer: this.scope.ownerPubKey!,
-              amount: buyAmount,
-            }
+                payer: this.scope.ownerPubKey!,
+                amount: buyAmount,
+              }
             : undefined,
           skipCloseAccount: !mintBUseSOLBalance,
           notUseTokenAccount: mintBUseSOLBalance,
@@ -876,9 +871,9 @@ export default class LaunchpadModule extends ModuleBase {
     const decimalAmountB = new Decimal(calculatedAmount.amountB.toString());
     const multiplier = slippage
       ? new Decimal(SLIPPAGE_UNIT.add(slippage).toNumber() / SLIPPAGE_UNIT.toNumber()).clampedTo(
-        0,
-        Number.MAX_SAFE_INTEGER,
-      )
+          0,
+          Number.MAX_SAFE_INTEGER,
+        )
       : new Decimal(1);
 
     const maxAmountB =
@@ -908,9 +903,9 @@ export default class LaunchpadModule extends ModuleBase {
         owner: this.scope.ownerPubKey,
         createInfo: mintBUseSOLBalance
           ? {
-            payer: this.scope.ownerPubKey!,
-            amount: maxAmountB,
-          }
+              payer: this.scope.ownerPubKey!,
+              amount: maxAmountB,
+            }
           : undefined,
         skipCloseAccount: !mintBUseSOLBalance,
         notUseTokenAccount: mintBUseSOLBalance,
@@ -1262,9 +1257,9 @@ export default class LaunchpadModule extends ModuleBase {
 
         createInfo: mintBUseSOLBalance
           ? {
-            payer: this.scope.ownerPubKey!,
-            amount: 0,
-          }
+              payer: this.scope.ownerPubKey!,
+              amount: 0,
+            }
           : undefined,
         skipCloseAccount: !mintBUseSOLBalance,
         notUseTokenAccount: mintBUseSOLBalance,
@@ -1319,9 +1314,9 @@ export default class LaunchpadModule extends ModuleBase {
     const decimalAmountA = new Decimal(calculatedAmount.amountA.amount.toString());
     const multiplier = slippage
       ? new Decimal(SLIPPAGE_UNIT.add(slippage).toNumber() / SLIPPAGE_UNIT.toNumber()).clampedTo(
-        0,
-        Number.MAX_SAFE_INTEGER,
-      )
+          0,
+          Number.MAX_SAFE_INTEGER,
+        )
       : new Decimal(1);
 
     const maxSellAmountA =
@@ -1961,9 +1956,9 @@ export default class LaunchpadModule extends ModuleBase {
             owner: this.scope.ownerPubKey,
             createInfo: useSolBalance
               ? {
-                payer: this.scope.ownerPubKey!,
-                amount: 0,
-              }
+                  payer: this.scope.ownerPubKey!,
+                  amount: 0,
+                }
               : undefined,
             skipCloseAccount: !useSolBalance,
             notUseTokenAccount: useSolBalance,
