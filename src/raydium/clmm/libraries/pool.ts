@@ -372,9 +372,11 @@ export class PoolUtils {
     poolKeys: Omit<ComputeClmmPoolInfo, "ammConfig">[];
     batchRequest?: boolean;
   }): Promise<ReturnTypeFetchMultiplePoolTickArrays> {
+    const tickArrayCache: ReturnTypeFetchMultiplePoolTickArrays = {};
     const tickArraysToPoolId: { [key: string]: PublicKey } = {};
     const tickArrays: { pubkey: PublicKey }[] = [];
     for (const itemPoolInfo of poolKeys) {
+      tickArrayCache[itemPoolInfo.id.toString()] = {};
       const startIndexArray = [
         ...TickArrayBitmapUtil.findTickArrayStartIndex({
           tickSpacing: itemPoolInfo.tickSpacing,
@@ -404,13 +406,10 @@ export class PoolUtils {
 
     const fetchedTickArrays = await getMultipleAccountsInfoWithCustomFlags(connection, tickArrays, { batchRequest });
 
-    const tickArrayCache: ReturnTypeFetchMultiplePoolTickArrays = {};
-
     for (const itemAccountInfo of fetchedTickArrays) {
       if (!itemAccountInfo.accountInfo) continue;
       const poolId = tickArraysToPoolId[itemAccountInfo.pubkey.toString()];
       if (!poolId) continue;
-      if (tickArrayCache[poolId.toString()] === undefined) tickArrayCache[poolId.toString()] = {};
 
       const accountLayoutData = TickArrayLayout.decode(itemAccountInfo.accountInfo.data);
 
