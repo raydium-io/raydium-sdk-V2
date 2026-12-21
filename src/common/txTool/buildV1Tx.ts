@@ -80,7 +80,12 @@ function convertV1InstructionToV2(ix: TransactionInstruction): Instruction {
  * Build a V1 transaction message with the 2.x submodules and return a 2.x Transaction object
  * (it carries messageBytes and the pending signatures map; the caller signs / sends it with the 2.x API)
  */
-export function buildV1Transaction({
+export function buildV1Transaction(params: BuildV1TxParams): Transaction {
+  return compileTransaction(buildV1TransactionMessage(params));
+}
+
+/** Build the unsigned message so resource limits can be adjusted before signing. */
+export function buildV1TransactionMessage({
   payer,
   recentBlockhash,
   instructions,
@@ -88,7 +93,7 @@ export function buildV1Transaction({
   computeUnitLimit,
   priorityFeeLamports,
   loadedAccountsDataSize,
-}: BuildV1TxParams): Transaction {
+}: BuildV1TxParams): TransactionMessage & TransactionMessageWithFeePayer & TransactionMessageWithBlockhashLifetime {
   // v1 has no implicit default: a compute unit limit of 0 makes the transaction fail at runtime, so reject it up front
   if (!Number.isInteger(computeUnitLimit) || computeUnitLimit <= 0) {
     throw new Error(
@@ -129,8 +134,7 @@ export function buildV1Transaction({
     message = appendTransactionMessageInstruction(convertV1InstructionToV2(ix), message);
   }
 
-  // 4. Compile into a 2.x Transaction object (stays on v1 and entirely inside the 2.x ecosystem, never going through a 1.x VersionedTransaction)
-  return compileTransaction(message);
+  return message;
 }
 
 /**

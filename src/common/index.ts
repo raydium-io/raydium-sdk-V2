@@ -11,6 +11,7 @@ export * from "./pubKey";
 export * from "./transfer";
 export * from "./txTool/buildV1Tx";
 export * from "./txTool/lookupTable";
+export * from "./txTool/simulateV1Transaction";
 export * from "./txTool/txTool";
 export * from "./txTool/txType";
 export * from "./txTool/txUtils";
