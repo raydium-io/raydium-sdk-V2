@@ -32,7 +32,7 @@ e.g. yarn dev test/init.ts
 ### Initialization
 
 ```javascript
-import { Raydium } from "@raydium-io/raydium-sdk";
+import { Raydium } from "@raydium-io/raydium-sdk-v2";
 const raydium = await Raydium.load({
   connection,
   owner, // key pair or publicKey, if you run a node process, provide keyPair
@@ -46,7 +46,8 @@ const raydium = await Raydium.load({
 #### how to transform token account data
 
 ```javascript
-import { parseTokenAccountResp } from "@raydium-io/raydium-sdk";
+import { parseTokenAccountResp } from "@raydium-io/raydium-sdk-v2";
+import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 
 const solAccountResp = await connection.getAccountInfo(owner.publicKey);
 const tokenAccountResp = await connection.getTokenAccountsByOwner(owner.publicKey, { programId: TOKEN_PROGRAM_ID });
@@ -93,7 +94,7 @@ const data = await raydium.api.getTokenInfo([
 ```
 
 - fetch pool list (mainnet only)
-  available fetch params defined here: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/api/type.ts#L249
+  available fetch params: `FetchPoolParams` in https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/api/type.ts
 
 ```javascript
 const data = await raydium.api.getPoolList({});
@@ -114,7 +115,7 @@ const data = await raydium.api.fetchPoolById({
 const data = await raydium.api.fetchPoolByMints({
   mint1: "So11111111111111111111111111111111111111112",
   mint2: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", // optional,
-  // extra params: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/api/type.ts#L249
+  // extra params: FetchPoolParams in https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/api/type.ts
 });
 ```
 
