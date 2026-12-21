@@ -15,6 +15,8 @@ An SDK for building applications on top of Raydium.
 $ yarn add @raydium-io/raydium-sdk-v2
 ```
 
+The Solana SDK dependencies require Node.js 20.18 or later. For legacy and V0 transactions, `addComputeBudget` accepts integer compute limits and loaded account data sizes. Pass `microLamports` as a safe integer or a `bigint` for larger prices. Zero and omitted values leave the corresponding instruction out.
+
 ## SDK method Demo
 
 [SDK V2 Demo Repo](https://github.com/raydium-io/raydium-sdk-V2-demo)

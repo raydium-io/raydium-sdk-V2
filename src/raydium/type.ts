@@ -53,7 +53,7 @@ export interface InstructionReturn {
 
 export interface ComputeBudgetConfig {
   units?: number;
-  microLamports?: number;
+  microLamports?: number | bigint;
   loadedAccountsDataSize?: number;
 }
 

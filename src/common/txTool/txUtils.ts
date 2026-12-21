@@ -1,6 +1,11 @@
 import {
+  getSetComputeUnitLimitInstruction,
+  getSetComputeUnitPriceInstruction,
+  getSetLoadedAccountsDataSizeLimitInstruction,
+} from "@solana-program/compute-budget";
+import type { InstructionWithData, ReadonlyUint8Array } from "@solana/kit";
+import {
   Commitment,
-  ComputeBudgetProgram,
   Connection,
   EpochInfo,
   Keypair,
@@ -34,36 +39,40 @@ export function addComputeBudget(config: ComputeBudgetConfig): {
   instructions: TransactionInstruction[];
   instructionTypes: string[];
 } {
-  const ins: TransactionInstruction[] = [];
-  const insTypes: string[] = [];
-  if (config.microLamports) {
-    ins.push(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: config.microLamports }));
-    insTypes.push(InstructionType.SetComputeUnitPrice);
-  }
-  if (config.units) {
-    ins.push(ComputeBudgetProgram.setComputeUnitLimit({ units: config.units }));
-    insTypes.push(InstructionType.SetComputeUnitLimit);
-  }
-  if (config.loadedAccountsDataSize) {
-    // ComputeBudgetProgram.setLoadedAccountsDataSizeLimit 在部分 web3.js 版本尚未提供，手動組指令
-    // discriminator = 4，後接 u32 LE bytes
-    const data = Buffer.alloc(5);
-    data.writeUInt8(4, 0);
-    data.writeUInt32LE(config.loadedAccountsDataSize, 1);
-    ins.push(
+  const instructions: TransactionInstruction[] = [];
+  const instructionTypes: string[] = [];
+  const append = ({ programAddress, data }: InstructionWithData<ReadonlyUint8Array>, type: string): void => {
+    instructions.push(
       new TransactionInstruction({
-        programId: ComputeBudgetProgram.programId,
+        programId: new PublicKey(programAddress),
         keys: [],
-        data,
+        data: Buffer.from(data.buffer, data.byteOffset, data.byteLength),
       }),
     );
-    insTypes.push(InstructionType.SetLoadedAccountsDataSizeLimit);
+    instructionTypes.push(type);
+  };
+
+  const { microLamports, units, loadedAccountsDataSize } = config;
+  for (const [name, value] of Object.entries({ microLamports, units, loadedAccountsDataSize })) {
+    if (name === "microLamports" && typeof value === "bigint") continue;
+    if (value !== undefined && !Number.isSafeInteger(value)) {
+      throw new RangeError(`${name} must be a safe integer`);
+    }
   }
 
-  return {
-    instructions: ins,
-    instructionTypes: insTypes,
-  };
+  if (microLamports) {
+    append(getSetComputeUnitPriceInstruction({ microLamports }), InstructionType.SetComputeUnitPrice);
+  }
+  if (units) {
+    append(getSetComputeUnitLimitInstruction({ units }), InstructionType.SetComputeUnitLimit);
+  }
+  if (loadedAccountsDataSize) {
+    append(
+      getSetLoadedAccountsDataSizeLimitInstruction({ accountDataSizeLimit: loadedAccountsDataSize }),
+      InstructionType.SetLoadedAccountsDataSizeLimit,
+    );
+  }
+  return { instructions, instructionTypes };
 }
 
 export async function getRecentBlockHash(connection: Connection, propsCommitment?: Commitment): Promise<string> {
