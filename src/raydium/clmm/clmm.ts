@@ -3296,7 +3296,7 @@ export class Clmm extends ModuleBase {
       computePoolInfo: computeClmmPoolInfo[poolId],
       tickData: computePoolTickData,
       rpcPoolInfo: rpcData,
-      tickArrays: Object.values(computePoolTickData[poolId]),
+      tickArrays: Object.values(computePoolTickData[poolId] ?? {}),
     };
   }
 
