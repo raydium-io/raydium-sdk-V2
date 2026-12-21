@@ -69,7 +69,7 @@ export function makeCreateCpmmPoolInInstruction(
   const pdaPoolId = getCpmmPdaPoolId(programId, configId, mintA, mintB).publicKey;
 
   const keys: Array<AccountMeta> = [
-    { pubkey: creator, isSigner: true, isWritable: false },
+    { pubkey: creator, isSigner: true, isWritable: true },
     { pubkey: configId, isSigner: false, isWritable: false },
     { pubkey: authority, isSigner: false, isWritable: false },
     { pubkey: poolId, isSigner: !poolId.equals(pdaPoolId), isWritable: true },
@@ -142,7 +142,7 @@ export function makeCreateCpmmPoolV2InInstruction(
   const pdaPoolId = getCpmmPdaPoolId(programId, configId, mintA, mintB).publicKey;
 
   const keys: Array<AccountMeta> = [
-    { pubkey: creator, isSigner: true, isWritable: false },
+    { pubkey: creator, isSigner: true, isWritable: true },
     { pubkey: configId, isSigner: false, isWritable: false },
     { pubkey: authority, isSigner: false, isWritable: false },
     { pubkey: poolId, isSigner: !poolId.equals(pdaPoolId), isWritable: true },
