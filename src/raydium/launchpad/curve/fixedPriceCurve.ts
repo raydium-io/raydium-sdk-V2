@@ -71,12 +71,8 @@ export class FixedPriceCurve extends CurveBase {
     decimalA: number;
     decimalB: number;
   }): Decimal {
-    const allSellToken = poolInfo.totalSellA.sub(poolInfo.realA);
-    const buyAllTokenUseB = poolInfo.totalFundRaisingB.sub(poolInfo.realB);
-
-    return new Decimal(poolInfo.virtualB.add(poolInfo.realB).add(buyAllTokenUseB).toString())
-      .div(poolInfo.virtualA.sub(poolInfo.realA).add(allSellToken).toString())
-      .mul(10 ** (decimalA - decimalB));
+    // Every token sells at the same price, so the end price does not depend on how much is sold.
+    return this.getPoolPrice({ poolInfo, decimalA, decimalB });
   }
 
   static getInitParam({
