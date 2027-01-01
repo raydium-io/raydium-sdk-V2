@@ -1622,6 +1622,12 @@ export default class CpmmModule extends ModuleBase {
         );
 
     const executionPrice = new Decimal(swapResult.outputAmount.toString()).div(swapResult.inputAmount.toString());
+    // pool.poolPrice is mintB per mintA in UI amounts, while executionPrice is output per input in raw amounts,
+    // so compare it with the raw reserve ratio in the swap direction.
+    const [inputReserve, outputReserve] = isBaseIn
+      ? [pool.baseReserve, pool.quoteReserve]
+      : [pool.quoteReserve, pool.baseReserve];
+    const currentPrice = new Decimal(outputReserve.toString()).div(inputReserve.toString());
 
     const minAmountOut = swapResult.outputAmount.mul(new BN((1 - slippage) * 10000)).div(new BN(10000));
     return {
@@ -1631,7 +1637,7 @@ export default class CpmmModule extends ModuleBase {
       minAmountOut,
       executionPrice,
       fee: swapResult.tradeFee,
-      priceImpact: pool.poolPrice.sub(executionPrice).div(pool.poolPrice),
+      priceImpact: currentPrice.sub(executionPrice).div(currentPrice),
       swapResult,
     };
   }
